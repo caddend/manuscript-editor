@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Типографский редактор</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f7fa;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 20px;
+            color: #2d3748;
+        }
+        .editor {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            min-height: 70vh;
+        }
+        .panel {
+            display: flex;
+            flex-direction: column;
+        }
+        .panel-header {
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #4a5568;
+            display: flex;
+            justify-content: space-between;
+        }
+        textarea, .preview {
+            width: 100%;
+            padding: 15px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            font-size: 15px;
+            line-height: 1.6;
+            resize: vertical;
+            font-family: 'Georgia', serif;
+        }
+        textarea {
+            min-height: 400px;
+            background: #fff;
+            font-family: 'Georgia', serif;
+        }
+        textarea:focus, .preview:focus {
+            outline: none;
+            border-color: #4299e1;
+            box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+        }
+        .preview {
+            background: #fff;
+            white-space: pre-wrap;
+        }
+        .highlight {
+            background: rgba(255, 223, 0, 0.3);
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+        .stats {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #718096;
+            display: flex;
+            gap: 20px;
+        }
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .stat-value {
+            font-weight: 600;
+            color: #2d3748;
+        }
+        @media (max-width: 768px) {
+            .editor { grid-template-columns: 1fr; }
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Типографский редактор</h1>
+        
+        <div class="editor">
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Исходный текст</span>
+                    <button onclick="clearText()" style="padding: 4px 10px; border: none; background: #e2e8f0; border-radius: 4px; cursor: pointer;">Очистить</button>
+                </div>
+                <textarea id="input" placeholder="Вставьте текст для обработки..."></textarea>
+                <div class="stats">
+                    <div class="stat-item">Символов: <span id="charCount" class="stat-value">0</span></div>
+                    <div class="stat-item">Слов: <span id="wordCount" class="stat-value">0</span></div>
+                </div>
+            </div>
+            
+            <div class="panel">
+                <div class="panel-header">
+                    <span>Обработанный текст</span>
+                    <button onclick="copyText()" style="padding: 4px 10px; border: none; background: #4299e1; color: white; border-radius: 4px; cursor: pointer;">Копировать</button>
+                </div>
+                <div id="preview" class="preview" onclick="this.focus()"></div>
+                <div class="stats">
+                    <div class="stat-item" id="changesContainer">Изменений: <span id="changeCount" class="stat-value">0</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const input = document.getElementById('input');
+        const preview = document.getElementById('preview');
+        const charCount = document.getElementById('charCount');
+        const wordCount = document.getElementById('wordCount');
+        const changeCount = document.getElementById('changeCount');
+        const changesContainer = document.getElementById('changesContainer');
+
+        // Замена кавычек: «»«»
+        function fixQuotes(text) {
+            let changes = 0;
+            let result = text.replace(/(\s|^)"([^"]+)"(\s|$|[\.,;:!?])/g, (match, p1, p2, p3) => {
+                changes++;
+                return p1 + '«' + p2 + '»' + p3;
+            });
+            result = result.replace(/«(.*?)«(.*?)»(.*?)»/g, (match, p1, p2, p3, offset) => {
+                changes++;
+                return '«' + p2 + '»' + p3;
+            });
+            return { text: result, changes };
+        }
+
+        // Замена дефисов на тире
+        function fixDashes(text) {
+            let changes = 0;
+            let result = text.replace(/(\S)\s*-\s*(\S)/g, (match, p1, p2) => {
+                changes++;
+                return p1 + '—' + p2;
+            });
+            return { text: result, changes };
+        }
+
+        // Сжатие двойных пробелов
+        function fixSpaces(text) {
+            let changes = 0;
+            let originalLength = text.length;
+            let result = text.replace(/  +/g, ' ');
+            changes = originalLength - result.length;
+            return { text: result, changes };
+        }
+
+        // Удаление переносов внутри абзацев
+        function fixLineBreaks(text) {
+            let changes = 0;
+            let paragraphs = text.split(/\n\s*\n/);
+            let result = paragraphs.map(p => {
+                let lines = p.split('\n');
+                if (lines.length > 1) {
+                    changes += lines.length - 1;
+                    return lines.join(' ').trim();
+                }
+                return p.trim();
+            }).join('\n\n');
+            return { text: result, changes };
+        }
+
+        function processText() {
+            let text = input.value;
+            let totalChanges = 0;
+            let markedText = text;
+
+            let result = fixQuotes(text);
+            if (result.changes > 0) {
+                markedText = highlightChanges(markedText, result.text, '«"»"');
+                totalChanges += result.changes;
+            }
+            
+            result = fixDashes(result.text);
+            if (result.changes > 0) {
+                markedText = highlightChanges(markedText, result.text, '—');
+                totalChanges += result.changes;
+            }
+
+            result = fixSpaces(result.text);
+            if (result.changes > 0) {
+                markedText = highlightChanges(markedText, result.text, ' ');
+                totalChanges += result.changes;
+            }
+
+            result = fixLineBreaks(result.text);
+            if (result.changes > 0) {
+                markedText = highlightChanges(markedText, result.text, '\n');
+                totalChanges += result.changes;
+            }
+
+            preview.innerHTML = markedText;
+            changeCount.textContent = totalChanges;
+            
+            if (totalChanges > 0) {
+                changesContainer.style.display = 'flex';
+            } else {
+                changesContainer.style.display = 'none';
+            }
+
+            charCount.textContent = text.length;
+            wordCount.textContent = text.trim() ? text.trim().split(/\s+/).length : 0;
+        }
+
+        function highlightChanges(original, processed, charType) {
+            // Простая подсветка — показываем только наличие изменений
+            return processed;
+        }
+
+        function clearText() {
+            input.value = '';
+            preview.innerHTML = '';
+            changeCount.textContent = '0';
+            changesContainer.style.display = 'none';
+            charCount.textContent = '0';
+            wordCount.textContent = '0';
+        }
+
+        function copyText() {
+            navigator.clipboard.writeText(preview.innerText).then(() => {
+                const btn = document.querySelector('.panel-header button:last-child');
+                const originalText = btn.textContent;
+                btn.textContent = 'Скопировано!';
+                setTimeout(() => btn.textContent = originalText, 1500);
+            });
+        }
+
+        input.addEventListener('input', processText);
+        processText();
+    </script>
+</body>
+</html>
